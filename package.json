@@ -1,0 +1,21 @@
+{
+  "name": "microservice-pet-project",
+  "private": true,
+  "workspaces": [
+    "libs/common"
+  ],
+  "scripts": {
+    "build:common": "npm run build -w @pet/common",
+    "build": "npm run build --workspaces",
+    "test": "npm test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "^12.2.1",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^24.19.2",
+    "jest": "^30.5.2",
+    "testcontainers": "^12.2.1",
+    "ts-jest": "^29.4.15",
+    "typescript": "~5.9.3"
+  }
+}
