@@ -2,7 +2,8 @@
   "name": "microservice-pet-project",
   "private": true,
   "workspaces": [
-    "libs/common"
+    "libs/common",
+    "auth-service"
   ],
   "scripts": {
     "build:common": "npm run build -w @pet/common",

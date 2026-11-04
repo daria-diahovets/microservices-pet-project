@@ -144,6 +144,28 @@ services:
       timeout: 10s
       retries: 20
 
+  auth-service:
+    build:
+      context: .
+      dockerfile: auth-service/Dockerfile
+    ports:
+      - "3001:3001"
+    environment:
+      PORT: 3001
+      DATABASE_URL: postgres://auth_user:auth_pass@postgres:5432/auth_db
+      LOG_LEVEL: info
+      JWT_ACCESS_SECRET: *jwt-access-secret
+      JWT_REFRESH_SECRET: dev-refresh-secret-change-me
+      ACCESS_TOKEN_TTL_SECONDS: 900
+      REFRESH_TOKEN_TTL_SECONDS: 604800
+      COOKIE_SECURE: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      <<: *node-healthcheck
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3001/health || exit 1"]
+
 volumes:
   pg_data:
   pg_inventory_data:
