@@ -3,7 +3,8 @@
   "private": true,
   "workspaces": [
     "libs/common",
-    "auth-service"
+    "auth-service",
+    "flight-service"
   ],
   "scripts": {
     "build:common": "npm run build -w @pet/common",
