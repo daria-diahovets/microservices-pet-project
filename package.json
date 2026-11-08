@@ -4,7 +4,8 @@
   "workspaces": [
     "libs/common",
     "auth-service",
-    "flight-service"
+    "flight-service",
+    "inventory-service"
   ],
   "scripts": {
     "build:common": "npm run build -w @pet/common",

@@ -55,6 +55,34 @@ services:
       timeout: 5s
       retries: 10
 
+  postgres-inventory:
+    image: postgres:16-alpine
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_replication_slots=5
+      - -c
+      - max_wal_senders=5
+      - -c
+      - max_connections=300
+      - -c
+      - shared_buffers=256MB
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - pg_inventory_data:/var/lib/postgresql/data
+      - ./infra/postgres/init-inventory.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   kafka-1:
     <<: *kafka-node
     ports:
@@ -186,6 +214,35 @@ services:
     healthcheck:
       <<: *node-healthcheck
       test: ["CMD-SHELL", "wget -qO- http://localhost:3002/health || exit 1"]
+
+  inventory-service:
+    build:
+      context: .
+      dockerfile: inventory-service/Dockerfile
+    ports:
+      - "3003:3003"
+    environment:
+      PORT: 3003
+      DATABASE_URL: postgres://inventory_user:inventory_pass@postgres-inventory:5432/inventory_db
+      REDIS_URL: redis://redis:6379
+      KAFKA_BROKERS: *kafka-brokers
+      LOG_LEVEL: info
+      HOLD_TTL_SECONDS: ${HOLD_TTL_SECONDS:-600}
+      EXPIRY_JOB_INTERVAL_MS: 5000
+      SEAT_GATE_RECONCILE_INTERVAL_MS: 30000
+      DB_POOL_SIZE: 40
+      DB_POOL_TIMEOUT_MS: 2000
+      MAX_IN_FLIGHT_REQUESTS: 400
+    depends_on:
+      postgres-inventory:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *node-healthcheck
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3003/health || exit 1"]
 
 volumes:
   pg_data:
