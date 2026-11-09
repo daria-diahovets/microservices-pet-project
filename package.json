@@ -3,6 +3,7 @@
   "private": true,
   "workspaces": [
     "libs/common",
+    "libs/testing",
     "auth-service",
     "flight-service",
     "inventory-service"

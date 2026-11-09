@@ -1,0 +1,17 @@
+{
+  "name": "@pet/testing",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Shared integration test helpers: Kafka, Redis and Elasticsearch containers via Testcontainers",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@pet/common": "*",
+    "kafkajs": "^2.2.4",
+    "testcontainers": "^12.2.1",
+    "typeorm": "^1.1.3"
+  }
+}
