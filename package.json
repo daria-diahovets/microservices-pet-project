@@ -6,7 +6,8 @@
     "libs/testing",
     "auth-service",
     "flight-service",
-    "inventory-service"
+    "inventory-service",
+    "booking-service"
   ],
   "scripts": {
     "build:common": "npm run build -w @pet/common",

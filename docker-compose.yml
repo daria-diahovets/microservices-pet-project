@@ -244,6 +244,37 @@ services:
       <<: *node-healthcheck
       test: ["CMD-SHELL", "wget -qO- http://localhost:3003/health || exit 1"]
 
+  booking-service:
+    build:
+      context: .
+      dockerfile: booking-service/Dockerfile
+    ports:
+      - "3005:3005"
+    environment:
+      PORT: 3005
+      DATABASE_URL: postgres://booking_user:booking_pass@postgres:5432/booking_db
+      KAFKA_BROKERS: *kafka-brokers
+      FLIGHT_SERVICE_URL: http://flight-service:3002
+      LOG_LEVEL: info
+      PENDING_TIMEOUT_SECONDS: 60
+      PAYMENT_WINDOW_SECONDS: ${PAYMENT_WINDOW_SECONDS:-600}
+      HOLD_BUFFER_SECONDS: 300
+      MIN_HOLD_LEFT_SECONDS: 60
+      SAGA_RETRY_DELAY_SECONDS: ${SAGA_RETRY_DELAY_SECONDS:-30}
+      SAGA_MAX_ATTEMPTS: 3
+      DB_POOL_SIZE: 30
+      MAX_IN_FLIGHT_REQUESTS: 400
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      flight-service:
+        condition: service_started
+    healthcheck:
+      <<: *node-healthcheck
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3005/health || exit 1"]
+
 volumes:
   pg_data:
   pg_inventory_data:
