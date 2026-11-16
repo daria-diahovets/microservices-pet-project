@@ -275,6 +275,34 @@ services:
       <<: *node-healthcheck
       test: ["CMD-SHELL", "wget -qO- http://localhost:3005/health || exit 1"]
 
+  payment-service:
+    build:
+      context: .
+      dockerfile: payment-service/Dockerfile
+    ports:
+      - "3006:3006"
+    environment:
+      PORT: 3006
+      DATABASE_URL: postgres://payment_user:payment_pass@postgres:5432/payment_db
+      KAFKA_BROKERS: *kafka-brokers
+      LOG_LEVEL: info
+      PSP_MODE: mock
+      PSP_WEBHOOK_SECRET: dev-psp-webhook-secret-change-me
+      PSP_WEBHOOK_URL: http://localhost:3006/webhooks/psp
+      PSP_RETRY_DELAYS_MS: ${PSP_RETRY_DELAYS_MS:-5000,30000,300000}
+      PSP_CIRCUIT_FAILURE_THRESHOLD: 5
+      PSP_CIRCUIT_OPEN_MS: 30000
+      RECONCILIATION_INTERVAL_MS: 60000
+      RECONCILIATION_STUCK_MINUTES: 15
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *node-healthcheck
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3006/health || exit 1"]
+
 volumes:
   pg_data:
   pg_inventory_data:

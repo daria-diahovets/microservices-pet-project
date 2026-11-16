@@ -7,4 +7,5 @@ export * from './outbox';
 export * from './inbox';
 export * from './retry';
 export * from './periodic-job';
+export * from './circuit-breaker';
 export * from './load-shedding';
