@@ -346,6 +346,27 @@ services:
       <<: *node-healthcheck
       test: ["CMD-SHELL", "wget -qO- http://localhost:3006/health || exit 1"]
 
+  notification-service:
+    build:
+      context: .
+      dockerfile: notification-service/Dockerfile
+    ports:
+      - "3007:3007"
+    environment:
+      PORT: 3007
+      DATABASE_URL: postgres://notification_user:notification_pass@postgres:5432/notification_db
+      KAFKA_BROKERS: *kafka-brokers
+      SEARCH_SERVICE_URL: http://search-service:3004
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *node-healthcheck
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3007/health || exit 1"]
+
 volumes:
   pg_data:
   pg_inventory_data:
