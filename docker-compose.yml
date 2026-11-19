@@ -367,6 +367,27 @@ services:
       <<: *node-healthcheck
       test: ["CMD-SHELL", "wget -qO- http://localhost:3007/health || exit 1"]
 
+  search-service:
+    build:
+      context: .
+      dockerfile: search-service/Dockerfile
+    ports:
+      - "3004:3004"
+    environment:
+      PORT: 3004
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      KAFKA_BROKERS: *kafka-brokers
+      FLIGHT_SERVICE_URL: http://flight-service:3002
+      LOG_LEVEL: info
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *node-healthcheck
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3004/health || exit 1"]
+
 volumes:
   pg_data:
   pg_inventory_data:

@@ -1,0 +1,21 @@
+{
+  "name": "search-service",
+  "version": "1.0.0",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/main.js",
+    "seed": "node dist/infrastructure/seed.js",
+    "test": "jest --runInBand"
+  },
+  "dependencies": {
+    "@elastic/elasticsearch": "^8.19.2",
+    "@pet/common": "*",
+    "express": "^5.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6"
+  }
+}

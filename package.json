@@ -7,6 +7,7 @@
     "auth-service",
     "flight-service",
     "inventory-service",
+    "search-service",
     "booking-service",
     "payment-service",
     "notification-service"
