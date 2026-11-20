@@ -4,6 +4,7 @@
   "workspaces": [
     "libs/common",
     "libs/testing",
+    "api-gateway",
     "auth-service",
     "flight-service",
     "inventory-service",

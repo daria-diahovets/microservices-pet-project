@@ -388,6 +388,40 @@ services:
       <<: *node-healthcheck
       test: ["CMD-SHELL", "wget -qO- http://localhost:3004/health || exit 1"]
 
+  api-gateway:
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      JWT_ACCESS_SECRET: *jwt-access-secret
+      REDIS_URL: redis://redis:6379
+      LOG_LEVEL: info
+    depends_on:
+      redis:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+      flight-service:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
+      search-service:
+        condition: service_healthy
+      booking-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+      debezium-init:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *node-healthcheck
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
+
 volumes:
   pg_data:
   pg_inventory_data:
