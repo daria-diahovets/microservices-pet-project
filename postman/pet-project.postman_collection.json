@@ -1,0 +1,690 @@
+{
+  "info": {
+    "name": "microservice-pet-project",
+    "description": "Run folder 1 top to bottom. Postman keeps the cookies after login (Cookies button). Scripts save flightId, bookingId and sessionId to collection variables. Give the Saga a second or two between steps: events travel through Kafka.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Gateway: happy path",
+      "item": [
+        {
+          "name": "1 Login (user)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"user@test.com\",\n  \"password\": \"password123\"\n}"
+            },
+            "url": "{{gatewayUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "2 Search LHR -> CDG (saves flightId)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The earliest departure is the hot flight BA0001",
+                  "const flights = pm.response.json().flights;",
+                  "if (flights.length) pm.collectionVariables.set('flightId', flights[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{gatewayUrl}}/search/flights?origin=LHR&destination=CDG&sort=departure&limit=10"
+          }
+        },
+        {
+          "name": "3 Seat map",
+          "request": {
+            "method": "GET",
+            "url": "{{gatewayUrl}}/inventory/flights/{{flightId}}/seats"
+          }
+        },
+        {
+          "name": "4 Create booking (new Idempotency-Key, saves bookingId)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('idemKey', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 202) pm.collectionVariables.set('bookingId', pm.response.json().booking.bookingId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idemKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"flightId\": \"{{flightId}}\",\n  \"fareClass\": \"ECONOMY\",\n  \"passengerName\": \"Daria Test\"\n}"
+            },
+            "url": "{{gatewayUrl}}/bookings"
+          }
+        },
+        {
+          "name": "5 Create booking again, same key (same booking)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Retry with the same Idempotency-Key returned the same booking', () => {",
+                  "  pm.expect(pm.response.json().booking.bookingId).to.eql(pm.collectionVariables.get('bookingId'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idemKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"flightId\": \"{{flightId}}\",\n  \"fareClass\": \"ECONOMY\",\n  \"passengerName\": \"Daria Test\"\n}"
+            },
+            "url": "{{gatewayUrl}}/bookings"
+          }
+        },
+        {
+          "name": "6 Get booking (expect SEAT_HELD)",
+          "request": {
+            "method": "GET",
+            "url": "{{gatewayUrl}}/bookings/{{bookingId}}"
+          }
+        },
+        {
+          "name": "7 Pay booking",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{gatewayUrl}}/bookings/{{bookingId}}/pay"
+          }
+        },
+        {
+          "name": "8 Get booking (PAYMENT_PENDING, saves sessionId)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const sessionId = pm.response.json().booking.paymentSessionId;",
+                  "if (sessionId) pm.collectionVariables.set('sessionId', sessionId);",
+                  "pm.test('PSP session created (if empty, wait a second and retry)', () => pm.expect(sessionId).to.be.a('string'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{gatewayUrl}}/bookings/{{bookingId}}"
+          }
+        },
+        {
+          "name": "9 PSP mock: payment succeeded",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sessionId\": \"{{sessionId}}\",\n  \"outcome\": \"success\",\n  \"delaySeconds\": 0\n}"
+            },
+            "url": "{{gatewayUrl}}/mock-psp/simulate"
+          }
+        },
+        {
+          "name": "10 Get booking (expect CONFIRMED)",
+          "request": {
+            "method": "GET",
+            "url": "{{gatewayUrl}}/bookings/{{bookingId}}"
+          }
+        },
+        {
+          "name": "11 My bookings (CQRS read model)",
+          "request": {
+            "method": "GET",
+            "url": "{{gatewayUrl}}/bookings"
+          }
+        },
+        {
+          "name": "12 Payment status",
+          "request": {
+            "method": "GET",
+            "url": "{{gatewayUrl}}/payments/by-booking/{{bookingId}}"
+          }
+        },
+        {
+          "name": "13 Cancel booking (CONFIRMED -> REFUNDING -> REFUNDED)",
+          "request": {
+            "method": "POST",
+            "url": "{{gatewayUrl}}/bookings/{{bookingId}}/cancel"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Gateway: failure scenarios",
+      "description": "First create a booking and start the payment (steps 4, 7, 8 of folder 1), then pick a scenario.",
+      "item": [
+        {
+          "name": "PSP mock: payment declined (booking PAYMENT_FAILED, seat released)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sessionId\": \"{{sessionId}}\",\n  \"outcome\": \"fail\",\n  \"delaySeconds\": 0\n}"
+            },
+            "url": "{{gatewayUrl}}/mock-psp/simulate"
+          }
+        },
+        {
+          "name": "PSP mock: duplicate webhook (send twice, check payment logs)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sessionId\": \"{{sessionId}}\",\n  \"outcome\": \"success\",\n  \"delaySeconds\": 0,\n  \"eventId\": \"evt_duplicate_{{bookingId}}\"\n}"
+            },
+            "url": "{{gatewayUrl}}/mock-psp/simulate"
+          }
+        },
+        {
+          "name": "PSP mock: late webhook (after 60 sec)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sessionId\": \"{{sessionId}}\",\n  \"outcome\": \"success\",\n  \"delaySeconds\": 60\n}"
+            },
+            "url": "{{gatewayUrl}}/mock-psp/simulate"
+          }
+        },
+        {
+          "name": "PSP mock: enable PSP outage (retry -> DLQ)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enabled\": true\n}"
+            },
+            "url": "{{gatewayUrl}}/mock-psp/outage"
+          }
+        },
+        {
+          "name": "PSP mock: disable PSP outage",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enabled\": false\n}"
+            },
+            "url": "{{gatewayUrl}}/mock-psp/outage"
+          }
+        },
+        {
+          "name": "Webhook with forged signature (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Psp-Signature",
+                "value": "sha256=forged"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"evt_forged\",\n  \"type\": \"payment.succeeded\",\n  \"sessionId\": \"{{sessionId}}\",\n  \"paymentId\": \"00000000-0000-4000-8000-000000000000\",\n  \"amount\": 1,\n  \"currency\": \"USD\"\n}"
+            },
+            "url": "{{gatewayUrl}}/webhooks/psp"
+          }
+        },
+        {
+          "name": "Cancel during payment (409)",
+          "request": {
+            "method": "POST",
+            "url": "{{gatewayUrl}}/bookings/{{bookingId}}/cancel"
+          }
+        },
+        {
+          "name": "Same Idempotency-Key with a different body (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idemKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"flightId\": \"{{flightId}}\",\n  \"fareClass\": \"BUSINESS\",\n  \"passengerName\": \"Daria Test\"\n}"
+            },
+            "url": "{{gatewayUrl}}/bookings"
+          }
+        },
+        {
+          "name": "Admin route as USER (403)",
+          "request": {
+            "method": "POST",
+            "url": "{{gatewayUrl}}/admin/search/reindex"
+          }
+        },
+        {
+          "name": "Forged X-User-Role via gateway (header is stripped)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "hacker"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN"
+              }
+            ],
+            "url": "{{gatewayUrl}}/bookings"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Gateway: search",
+      "item": [
+        {
+          "name": "Search: filters and sorting",
+          "request": {
+            "method": "GET",
+            "url": "{{gatewayUrl}}/search/flights?origin=LHR&priceMin=10000&priceMax=30000&airlines=BA,EI&departureHourFrom=6&departureHourTo=12&sort=price&order=asc&limit=20"
+          }
+        },
+        {
+          "name": "Search: price calendar LHR -> MAD",
+          "request": {
+            "method": "GET",
+            "url": "{{gatewayUrl}}/search/calendar?origin=LHR&destination=MAD"
+          }
+        },
+        {
+          "name": "Search: airport suggestions (with a typo)",
+          "request": {
+            "method": "GET",
+            "url": "{{gatewayUrl}}/search/airports/suggest?q=barselona"
+          }
+        },
+        {
+          "name": "Login (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@test.com\",\n  \"password\": \"password123\"\n}"
+            },
+            "url": "{{gatewayUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Admin: reindex from scratch",
+          "request": {
+            "method": "POST",
+            "url": "{{gatewayUrl}}/admin/search/reindex"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Admin",
+      "description": "Run Login (admin) from folder 3 first.",
+      "item": [
+        {
+          "name": "Bookings in MANUAL_REVIEW",
+          "request": {
+            "method": "GET",
+            "url": "{{gatewayUrl}}/admin/bookings/manual-review?limit=50"
+          }
+        },
+        {
+          "name": "Rebuild booking_view from Kafka (CQRS)",
+          "request": {
+            "method": "POST",
+            "url": "{{gatewayUrl}}/admin/bookings/rebuild-view"
+          }
+        },
+        {
+          "name": "PSP circuit breaker state",
+          "request": {
+            "method": "GET",
+            "url": "{{gatewayUrl}}/admin/payments/circuit"
+          }
+        },
+        {
+          "name": "Replay DLQ",
+          "request": {
+            "method": "POST",
+            "url": "{{gatewayUrl}}/admin/payments/dlq/replay"
+          }
+        }
+      ]
+    },
+    {
+      "name": "auth-service (direct)",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": "{{authUrl}}/health"
+          }
+        },
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"daria@test.com\",\n  \"password\": \"password123\"\n}"
+            },
+            "url": "{{authUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "Login (user)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"user@test.com\",\n  \"password\": \"password123\"\n}"
+            },
+            "url": "{{authUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Me",
+          "request": {
+            "method": "GET",
+            "url": "{{authUrl}}/auth/me"
+          }
+        },
+        {
+          "name": "Refresh",
+          "request": {
+            "method": "POST",
+            "url": "{{authUrl}}/auth/refresh"
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "url": "{{authUrl}}/auth/logout"
+          }
+        }
+      ]
+    },
+    {
+      "name": "flight-service (direct)",
+      "description": "Admin requests need the X-User-Id and X-User-Role: ADMIN headers. Through the gateway these headers are set by the gateway itself after verifying the JWT.",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": "{{flightUrl}}/health"
+          }
+        },
+        {
+          "name": "List airports",
+          "request": {
+            "method": "GET",
+            "url": "{{flightUrl}}/airports"
+          }
+        },
+        {
+          "name": "List flights",
+          "request": {
+            "method": "GET",
+            "url": "{{flightUrl}}/flights?limit=20&offset=0"
+          }
+        },
+        {
+          "name": "Get flight",
+          "request": {
+            "method": "GET",
+            "url": "{{flightUrl}}/flights/{{flightId}}"
+          }
+        },
+        {
+          "name": "Admin: create flight (saves newFlightId)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) pm.collectionVariables.set('newFlightId', pm.response.json().flight.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "admin-from-postman"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"flightNumber\": \"BA5555\",\n  \"airlineCode\": \"BA\",\n  \"origin\": \"LHR\",\n  \"destination\": \"EDI\",\n  \"departureAt\": \"2026-12-25T10:00:00Z\",\n  \"arrivalAt\": \"2026-12-25T11:35:00Z\",\n  \"cabins\": [\n    { \"fareClass\": \"BUSINESS\", \"firstRow\": 1, \"lastRow\": 3, \"seatLetters\": \"ACDF\", \"price\": { \"amount\": 45000, \"currency\": \"USD\" } },\n    { \"fareClass\": \"ECONOMY\", \"firstRow\": 4, \"lastRow\": 31, \"seatLetters\": \"ABCDEF\", \"price\": { \"amount\": 15000, \"currency\": \"USD\" } }\n  ],\n  \"amenities\": { \"baggageKg\": 23, \"carryOnKg\": 10, \"mealIncluded\": false, \"wifi\": false }\n}"
+            },
+            "url": "{{flightUrl}}/admin/flights"
+          }
+        },
+        {
+          "name": "Admin: update flight",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-User-Id",
+                "value": "admin-from-postman"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"version\": 1,\n  \"prices\": [\n    { \"fareClass\": \"ECONOMY\", \"price\": { \"amount\": 13500, \"currency\": \"USD\" } }\n  ]\n}"
+            },
+            "url": "{{flightUrl}}/admin/flights/{{newFlightId}}"
+          }
+        },
+        {
+          "name": "Admin: cancel flight",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-User-Id",
+                "value": "admin-from-postman"
+              },
+              {
+                "key": "X-User-Role",
+                "value": "ADMIN"
+              }
+            ],
+            "url": "{{flightUrl}}/admin/flights/{{newFlightId}}/cancel"
+          }
+        }
+      ]
+    },
+    {
+      "name": "inventory-service (internal API, direct)",
+      "description": "Not exposed through the gateway. Normally these operations arrive as Kafka commands from booking-service.",
+      "item": [
+        {
+          "name": "Hold seat 30F",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bookingId\": \"{{$guid}}\",\n  \"fareClass\": \"ECONOMY\",\n  \"seatNo\": \"30F\"\n}"
+            },
+            "url": "{{inventoryUrl}}/internal/flights/{{flightId}}/holds"
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "flightId",
+      "value": ""
+    },
+    {
+      "key": "newFlightId",
+      "value": ""
+    },
+    {
+      "key": "bookingId",
+      "value": ""
+    },
+    {
+      "key": "sessionId",
+      "value": ""
+    },
+    {
+      "key": "idemKey",
+      "value": ""
+    }
+  ]
+}
